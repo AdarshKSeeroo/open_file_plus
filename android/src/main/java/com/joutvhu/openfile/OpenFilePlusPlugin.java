@@ -47,12 +47,7 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
     private static final String TYPE_PREFIX_AUDIO = "audio/";
     private static final String TYPE_STRING_APK = "application/vnd.android.package-archive";
 
-    /// The MethodChannel that will the communication between Flutter and native Android
-    ///
-    /// This local reference serves to register the plugin with the Flutter Engine and unregister it
-    /// when the Flutter Engine is detached from the Activity
     private MethodChannel channel;
-
     private Context context;
     private Activity activity;
 
@@ -61,17 +56,6 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
     private String typeString;
 
     private boolean isResultSubmitted = false;
-
-    @Deprecated
-    public static void registerWith(PluginRegistry.Registrar registrar) {
-        OpenFilePlusPlugin plugin = new OpenFilePlusPlugin();
-        plugin.activity = registrar.activity();
-        plugin.context = registrar.context();
-        plugin.channel = new MethodChannel(registrar.messenger(), "open_file");
-        plugin.channel.setMethodCallHandler(plugin);
-        registrar.addRequestPermissionsResultListener(plugin);
-        registrar.addActivityResultListener(plugin);
-    }
 
     @Override
     public void onAttachedToEngine(@NonNull FlutterPluginBinding flutterPluginBinding) {
@@ -121,6 +105,7 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
     }
 
     private boolean checkPermissions() {
+        if (activity == null) return false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (typeStartsWith(TYPE_PREFIX_IMAGE, typeString)) {
                 if (!hasPermission(Manifest.permission.READ_MEDIA_IMAGES)) {
@@ -152,6 +137,7 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
     }
 
     private boolean hasPermission(String permission) {
+        if (activity == null) return false;
         return ContextCompat.checkSelfPermission(activity, permission) == PermissionChecker.PERMISSION_GRANTED;
     }
 
@@ -209,7 +195,7 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
     }
 
     private void startActivity() {
-        if (!isFileAvailable()) {
+        if (!isFileAvailable() || activity == null) {
             return;
         }
         Intent intent = new Intent(Intent.ACTION_VIEW);
@@ -232,16 +218,17 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
             activity.startActivity(intent);
         } catch (ActivityNotFoundException e) {
             type = -1;
-            message = "No APP found to open this file。";
+            message = "No APP found to open this file.";
         } catch (Exception e) {
             type = -4;
-            message = "File opened incorrectly。";
+            message = "File opened incorrectly.";
         }
         result(type, message);
     }
 
     private String getFileType(String filePath) {
         String[] fileStrs = filePath.split("\\.");
+        if (fileStrs.length < 2) return "*/*";
         String fileTypeStr = fileStrs[fileStrs.length - 1].toLowerCase();
         switch (fileTypeStr) {
             case "3gp":
@@ -392,11 +379,13 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
                     startInstallPermissionSettingActivity();
                 }
             } else {
-                ActivityCompat.requestPermissions(
-                    activity,
-                    new String[]{Manifest.permission.REQUEST_INSTALL_PACKAGES},
-                    REQUEST_CODE
-                );
+                if (activity != null) {
+                    ActivityCompat.requestPermissions(
+                        activity,
+                        new String[]{Manifest.permission.REQUEST_INSTALL_PACKAGES},
+                        REQUEST_CODE
+                    );
+                }
             }
         } else {
             startActivity();
@@ -405,6 +394,7 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
 
     @RequiresApi(api = Build.VERSION_CODES.M)
     private boolean canInstallApk() {
+        if (activity == null) return false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             try {
                 return activity.getPackageManager().canRequestPackageInstalls();
@@ -467,10 +457,8 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
     @Override
     public void onDetachedFromEngine(@NonNull FlutterPluginBinding binding) {
         if (channel == null) {
-            // Could be on too low of an SDK to have started listening originally.
             return;
         }
-
         channel.setMethodCallHandler(null);
         channel = null;
     }
@@ -484,7 +472,7 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
 
     @Override
     public void onDetachedFromActivityForConfigChanges() {
-        // Do nothing
+        activity = null;
     }
 
     @Override
@@ -494,6 +482,6 @@ public class OpenFilePlusPlugin implements FlutterPlugin, MethodCallHandler, Act
 
     @Override
     public void onDetachedFromActivity() {
-        // Do nothing
+        activity = null;
     }
 }
